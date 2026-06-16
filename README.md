@@ -80,7 +80,7 @@ Added a "MFG Class Distribution" bar chart to the dashboard, sitting alongside t
 Added a full-stack where-used feature:
 
 - **Backend** — new `GET /bom/where-used` endpoint. It resolves the part number to its internal `physicalid`, then joins `bom_relationships` with `part_attributes` to find every parent assembly that references it as a child, as of the requested `check_time`. Both tables are filtered with the same SCD2 time-travel predicate (`>= valid_from AND < COALESCE(valid_to, '9999-12-31')`) used everywhere else in the codebase.
-- **Frontend** — new `useParentAssemblies` hook (mirrors `useBomTree`) and a "Parent Assemblies (Where-Used)" table card on the dashboard. Each row shows the parent's part number, description, and how many of the current part it consumes. Clicking a parent's part number navigates to it — using the same `handleAssemblySelect` function the Hierarchical BOM table already uses for drill-down.
+- **Frontend** — new `useParentAssemblies` hook (mirrors `useBomTree`) and a "Parent Assemblies (Where-Used)" table card on the dashboard. Each row shows the parent's part number, description, and how many of the current part it consumes. Clicking a parent's part number navigates straight to it via a small `handlePartNavigate` helper (see "Key decisions"); the same helper backs the Hierarchical BOM table, so drill-down and drill-up behave identically.
 
 A top-level root part (one with no parents) shows a clean empty-state message rather than an error.
 
@@ -94,6 +94,10 @@ A top-level root part (one with no parents) shows a clean empty-state message ra
 
 **Empty string `mfgclass` is treated as `(none)`.** The seed data contains rows where `mfgclass` is an empty string rather than NULL. Grouping both cases under `(none)` surfaces them in the chart instead of silently excluding them, which matches the assignment requirement to represent all parts.
 
+**Clicking a part loads it immediately (`handlePartNavigate`).** The existing `handleAssemblySelect` only *stages* a part into the search box — it sets the pending part but waits for an explicit Apply. That is the right behaviour for the search-suggestions dropdown, but the where-used requirement is that clicking a parent *loads* it. I added a small `handlePartNavigate` helper that selects the part and applies it in one step (committing the part, preserving the current as-of `check_time`, and triggering the statistics/tree/where-used refetch together). I wired it into both the where-used links and the Hierarchical BOM links so drilling up and drilling down feel the same, while leaving `handleAssemblySelect` for the search box where staging-then-Apply is intentional.
+
+**Wiring the chart into click-to-filter (and a note on "compare mode").** The brief mentions wiring the new chart into both click-to-filter and a side-by-side "compare two revisions" mode. The MFG Class chart is fully wired into click-to-filter, reusing the same `toggleDimensionValue` mechanism as the sibling Source chart. Compare mode, however, is not present in this slice of the app: only dormant scaffolding remains (some `--src`/`--tgt` colour variables, a `compare-run-btn` style reused to style the Apply button, and the ability of `DataTable` to render `[source, target]` value pairs as pills), but there is no compare toggle, second-revision selector, or compare state in `DataChart` to wire into — much like SSO, it was stripped out of the take-home build. I therefore wired into the interaction mode that is actually live; see "What I would do with more time" for how I would build compare mode itself.
+
 ---
 
 ## What I would do with more time
@@ -102,3 +106,4 @@ A top-level root part (one with no parents) shows a clean empty-state message ra
 - **Multi-level where-used.** The current implementation returns only direct parents. A useful extension would be a recursive "where is this used all the way up to the root" view, similar to how `bom_forest` works top-down but in reverse.
 - **Click-to-filter on MFG Class chart should update URL state.** Currently the dimension filters live only in React state. Deep-linking a filtered view would require encoding active filters in the URL hash.
 - **Error boundaries.** If the where-used query throws for a specific part, it currently shows an inline error string. A proper React error boundary would prevent that from affecting the rest of the dashboard.
+- **Restore compare-two-revisions mode.** The take-home slice has the leftover building blocks (compare colours and `DataTable`'s `[source, target]` pill rendering) but no way to enter compare mode. I would add a second-revision selector and a compare toggle, fetch both revisions, merge them into per-cell `[src, tgt]` pairs, and feed the existing pill renderer — at which point the MFG Class chart would show paired bars per class with no change to its data layer.
